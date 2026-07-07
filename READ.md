@@ -1,0 +1,6 @@
+Architected and deployed a fully serverless task management application on AWS using Lambda, API Gateway, DynamoDB, Cognito, S3, and CloudFront — 100% within AWS Free Tier limits.
+Designed least-privilege IAM roles scoped to individual DynamoDB actions per Lambda function (e.g., PutItem-only, Query-only), reducing blast radius in line with AWS security best practices.
+Secured the frontend using CloudFront Origin Access Control so the S3 origin bucket has zero direct public access, with all traffic served over HTTPS.
+Implemented Cognito-based authentication with JWT authorization on API Gateway, ensuring API routes reject unauthenticated requests.
+Authored a full AWS Well-Architected Framework review covering all 6 pillars (Operational Excellence, Security, Reliability, Performance Efficiency, Cost Optimization, Sustainability), identifying trade-offs made for a free-tier deployment versus what would change at production scale.
+Produced system architecture, sequence, and IAM trust-boundary diagrams in draw.io to document request flow and security boundaries.

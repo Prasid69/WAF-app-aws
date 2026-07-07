@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <title>Task App</title>
+    <script
+        src="https://cdn.jsdelivr.net/npm/amazon-cognito-identity-js@6/dist/amazon-cognito-identity.min.js"></script>
+    <style>
+        body {
+            font-family: sans-serif;
+            max-width: 480px;
+            margin: 40px auto;
+            padding: 0 16px;
+        }
+
+        input {
+            display: block;
+            width: 100%;
+            margin: 6px 0;
+            padding: 8px;
+            box-sizing: border-box;
+        }
+
+        button {
+            padding: 8px 14px;
+            margin: 6px 4px 6px 0;
+            cursor: pointer;
+        }
+
+        .hidden {
+            display: none;
+        }
+
+        .task {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin: 6px 0;
+        }
+
+        .task span {
+            flex: 1;
+        }
+
+        .completed {
+            text-decoration: line-through;
+            color: #888;
+        }
+
+        #status {
+            color: #b00;
+            margin: 10px 0;
+            min-height: 20px;
+        }
+    </style>
+</head>
+
+<body>
+
+    <h2>Task App</h2>
+    <div id="status"></div>
+
+    <!-- SIGN UP -->
+    <div id="signUpBox">
+        <h3>Sign Up</h3>
+        <input id="signUpEmail" placeholder="Email" />
+        <input id="signUpPassword" type="password" placeholder="Password (min 8 chars)" />
+        <button onclick="doSignUp()">Sign Up</button>
+        <p>Already have an account? <a href="#" onclick="showSignIn()">Sign in</a></p>
+    </div>
+
+    <!-- CONFIRM CODE -->
+    <div id="confirmBox" class="hidden">
+        <h3>Confirm Your Email</h3>
+        <input id="confirmEmail" placeholder="Email" />
+        <input id="confirmCode" placeholder="6-digit code from email" />
+        <button onclick="doConfirm()">Confirm</button>
+    </div>
+
+    <!-- SIGN IN -->
+    <div id="signInBox" class="hidden">
+        <h3>Sign In</h3>
+        <input id="signInEmail" placeholder="Email" />
+        <input id="signInPassword" type="password" placeholder="Password" />
+        <button onclick="doSignIn()">Sign In</button>
+        <p>Need an account? <a href="#" onclick="showSignUp()">Sign up</a></p>
+    </div>
+
+    <!-- TASKS -->
+    <div id="taskBox" class="hidden">
+        <h3>Your Tasks</h3>
+        <button onclick="doSignOut()" style="float:right">Sign Out</button>
+        <input id="newTaskTitle" placeholder="New task title" />
+        <button onclick="createTask()">Add Task</button>
+        <div id="taskList"></div>
+    </div>
+
+    <script>
+        // ===== FILL THESE IN (see Phase 6 and Phase 7 of the guide) =====
+        const POOL_DATA = {
+            UserPoolId: "us-east-1_qEBNOmAnp",
+            ClientId: "2rmm98p25nmbk30h5cbfg249qk",
+        };
+        const API_BASE_URL = "https://mcvbqev4h9.execute-api.us-east-1.amazonaws.com";
+        // ==================================================================
+
+        const userPool = new AmazonCognitoIdentity.CognitoUserPool(POOL_DATA);
+        let currentUser = null;
+        let idToken = null;
+
+        function showStatus(msg, isError = true) {
+            const el = document.getElementById("status");
+            el.textContent = msg;
+            el.style.color = isError ? "#b00" : "#080";
+        }
+
+        function showSignUp() {
+            hideAll();
+            document.getElementById("signUpBox").classList.remove("hidden");
+        }
+        function showSignIn() {
+            hideAll();
+            document.getElementById("signInBox").classList.remove("hidden");
+        }
+        function showConfirm() {
+            hideAll();
+            document.getElementById("confirmBox").classList.remove("hidden");
+        }
+        function showTasks() {
+            hideAll();
+            document.getElementById("taskBox").classList.remove("hidden");
+            loadTasks();
+        }
+        function hideAll() {
+            ["signUpBox", "confirmBox", "signInBox", "taskBox"].forEach(id =>
+                document.getElementById(id).classList.add("hidden")
+            );
+        }
+
+        function doSignUp() {
+            const email = document.getElementById("signUpEmail").value.trim();
+            const password = document.getElementById("signUpPassword").value;
+
+            userPool.signUp(email, password, [{ Name: "email", Value: email }], null, (err, result) => {
+                if (err) {
+                    showStatus(err.message || "Sign up failed");
+                    return;
+                }
+                showStatus("Account created. Check your email for a confirmation code.", false);
+                document.getElementById("confirmEmail").value = email;
+                showConfirm();
+            });
+        }
+
+        function doConfirm() {
+            const email = document.getElementById("confirmEmail").value.trim();
+            const code = document.getElementById("confirmCode").value.trim();
+
+            const user = new AmazonCognitoIdentity.CognitoUser({ Username: email, Pool: userPool });
+            user.confirmRegistration(code, true, (err, result) => {
+                if (err) {
+                    showStatus(err.message || "Confirmation failed");
+                    return;
+                }
+                showStatus("Confirmed! You can now sign in.", false);
+                document.getElementById("signInEmail").value = email;
+                showSignIn();
+            });
+        }
+
+        function doSignIn() {
+            const email = document.getElementById("signInEmail").value.trim();
+            const password = document.getElementById("signInPassword").value;
+
+            const authDetails = new AmazonCognitoIdentity.AuthenticationDetails({
+                Username: email,
+                Password: password,
+            });
+            const user = new AmazonCognitoIdentity.CognitoUser({ Username: email, Pool: userPool });
+
+            user.authenticateUser(authDetails, {
+                onSuccess: (session) => {
+                    currentUser = user;
+                    idToken = session.getIdToken().getJwtToken();
+                    showStatus("Signed in.", false);
+                    showTasks();
+                },
+                onFailure: (err) => {
+                    showStatus(err.message || "Sign in failed");
+                },
+            });
+        }
+
+        function doSignOut() {
+            if (currentUser) currentUser.signOut();
+            currentUser = null;
+            idToken = null;
+            showSignIn();
+        }
+
+        async function apiCall(path, method, body) {
+            const res = await fetch(API_BASE_URL + path, {
+                method,
+                headers: {
+                    "Content-Type": "application/json",
+                    Authorization: "Bearer " + idToken,
+                },
+                body: body ? JSON.stringify(body) : undefined,
+            });
+            if (!res.ok) {
+                const text = await res.text();
+                throw new Error(`API error ${res.status}: ${text}`);
+            }
+            if (res.status === 204) return null;
+            return res.json();
+        }
+
+        async function loadTasks() {
+            try {
+                const tasks = await apiCall("/tasks", "GET");
+                renderTasks(tasks);
+            } catch (err) {
+                showStatus(err.message);
+            }
+        }
+
+        function renderTasks(tasks) {
+            const list = document.getElementById("taskList");
+            list.innerHTML = "";
+            tasks.forEach((task) => {
+                const row = document.createElement("div");
+                row.className = "task";
+                row.innerHTML = `
+      <input type="checkbox" ${task.completed ? "checked" : ""} onchange="toggleTask('${task.taskId}', '${task.title.replace(/'/g, "\\'")}', this.checked)" />
+      <span class="${task.completed ? "completed" : ""}">${task.title}</span>
+      <button onclick="removeTask('${task.taskId}')">Delete</button>
+    `;
+                list.appendChild(row);
+            });
+        }
+
+        async function createTask() {
+            const titleInput = document.getElementById("newTaskTitle");
+            const title = titleInput.value.trim();
+            if (!title) return;
+            try {
+                await apiCall("/tasks", "POST", { title });
+                titleInput.value = "";
+                loadTasks();
+            } catch (err) {
+                showStatus(err.message);
+            }
+        }
+
+        async function toggleTask(taskId, title, completed) {
+            try {
+                await apiCall(`/tasks/${taskId}`, "PUT", { title, completed });
+                loadTasks();
+            } catch (err) {
+                showStatus(err.message);
+            }
+        }
+
+        async function removeTask(taskId) {
+            try {
+                await apiCall(`/tasks/${taskId}`, "DELETE");
+                loadTasks();
+            } catch (err) {
+                showStatus(err.message);
+            }
+        }
+
+        // Start on the sign-up screen
+        showSignUp();
+    </script>
+</body>
+
+</html>
